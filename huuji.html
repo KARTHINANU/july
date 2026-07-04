@@ -1,0 +1,1009 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Sujji's Corkboard ✦</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,500&family=Reenie+Beanie&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet"/>
+<style>
+/* ============ TOKENS ============
+Color: --board #1a1410, --paper #fdf6ec, --amber #c9742f, --sage #7a8b6f,
+       --honey #e8b04b, --cork #5c4530
+Type: display = Fraunces (soft serif), hand = Reenie Beanie, mono = JetBrains Mono
+Layout: single continuous scroll down a corkboard wall — no gated pages
+Signature: pull-cord light switch that turns the board on, + a yarn string
+           that physically winds down the left edge as you scroll, pinned
+           at each memory like a detective board
+*/
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+html{scroll-behavior:smooth;}
+body{
+  font-family:'Fraunces',serif;
+  background:#1a1410;
+  color:#fdf6ec;
+  overflow-x:hidden;
+  position:relative;
+}
+:root{
+  --board:#1a1410; --paper:#fdf6ec; --amber:#c9742f; --sage:#7a8b6f;
+  --honey:#e8b04b; --cork:#3d2e20;
+}
+button{font-family:inherit;}
+::selection{background:var(--honey);color:var(--board);}
+a{color:inherit;}
+
+/* corkboard texture backdrop, applied to whole document */
+.cork-bg{
+  position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(circle at 20% 30%,rgba(90,65,45,0.4) 0,transparent 3px),
+    radial-gradient(circle at 70% 60%,rgba(90,65,45,0.4) 0,transparent 3px),
+    radial-gradient(circle at 40% 80%,rgba(90,65,45,0.3) 0,transparent 3px),
+    linear-gradient(160deg,#2b2018,#1a1410 60%);
+  background-size:140px 140px,160px 160px,130px 130px,100% 100%;
+}
+
+/* ============================================
+   DARK OVERLAY + PULL CORD (cold open)
+============================================ */
+#dark-overlay{
+  position:fixed;inset:0;z-index:100;background:#050402;
+  display:flex;flex-direction:column;align-items:center;justify-content:flex-start;
+  padding-top:8vh;transition:opacity 1.1s ease, visibility 1.1s;
+}
+#dark-overlay.off{opacity:0;visibility:hidden;pointer-events:none;}
+.cord-eyebrow{font-family:'JetBrains Mono',monospace;font-size:0.62rem;letter-spacing:0.32em;text-transform:uppercase;color:rgba(253,246,236,0.4);margin-bottom:10px;text-align:center;}
+.cord-title{font-family:'Reenie Beanie',cursive;font-size:2.1rem;color:var(--honey);margin-bottom:48px;text-align:center;padding:0 20px;}
+.cord-wrap{position:relative;width:10px;height:46vh;cursor:grab;touch-action:none;}
+.cord-wrap.dragging{cursor:grabbing;}
+.cord-line{position:absolute;top:0;left:50%;width:2px;height:100%;background:rgba(253,246,236,0.25);transform:translateX(-50%);}
+.cord-bulb-housing{position:absolute;top:-2px;left:50%;width:34px;height:18px;background:#2a2018;border-radius:4px 4px 8px 8px;transform:translateX(-50%);}
+.cord-pull{
+  position:absolute;left:50%;width:22px;height:22px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#fff,#d8c8a0 60%,#a89060);
+  box-shadow:0 0 0 3px rgba(0,0,0,0.2);
+  transform:translateX(-50%);top:80%;
+  transition:top 0.05s linear;
+}
+.cord-pull::after{content:'';position:absolute;inset:0;border-radius:50%;box-shadow:inset 0 -4px 6px rgba(0,0,0,0.2);}
+.cord-hint{margin-top:18px;font-family:'JetBrains Mono',monospace;font-size:0.6rem;letter-spacing:0.18em;text-transform:uppercase;color:rgba(253,246,236,0.35);animation:cordPulse 2.2s ease-in-out infinite;}
+@keyframes cordPulse{0%,100%{opacity:0.25;}50%{opacity:0.7;}}
+.bulb-flash{
+  position:fixed;inset:0;background:#fff;z-index:101;opacity:0;pointer-events:none;
+}
+.bulb-flash.flash{animation:flashPop 0.5s ease forwards;}
+@keyframes flashPop{0%{opacity:0;}10%{opacity:0.95;}100%{opacity:0;}}
+
+/* ============================================
+   YARN STRING — winds down the left edge as you scroll
+============================================ */
+.yarn-track{position:fixed;left:18px;top:0;width:3px;height:100%;z-index:5;pointer-events:none;}
+.yarn-track svg{position:absolute;left:-2px;top:0;width:8px;height:100%;}
+.yarn-fill{stroke:var(--amber);stroke-width:3;stroke-linecap:round;fill:none;filter:drop-shadow(0 0 3px rgba(201,116,47,0.5));}
+.yarn-track{display:none;}
+@media (min-width:640px){.yarn-track{display:block;}}
+
+/* ============================================
+   BOARD: continuous scroll content
+============================================ */
+.board{position:relative;z-index:2;width:100%;min-height:100vh;padding:0 0 14vh;}
+
+.pin-section{
+  position:relative;max-width:1000px;margin:0 auto;
+  padding:9vh 24px 0;
+  display:flex;flex-wrap:wrap;align-items:flex-start;gap:28px;
+  opacity:0;transform:translateY(36px);
+  transition:opacity 0.9s ease, transform 0.9s ease;
+}
+.pin-section.in{opacity:1;transform:translateY(0);}
+
+.pin-dot{
+  position:absolute;width:11px;height:11px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#ff8a5a,#c9742f);
+  box-shadow:0 2px 4px rgba(0,0,0,0.4);
+  top:-6px;left:38px;z-index:3;
+}
+
+/* opening title block */
+.hero-block{flex-direction:column;align-items:flex-start;padding-top:6vh;}
+.hero-tape{
+  display:inline-block;background:rgba(232,176,75,0.85);color:#3a2a08;
+  font-family:'JetBrains Mono',monospace;font-size:0.58rem;letter-spacing:0.2em;
+  text-transform:uppercase;padding:5px 14px;transform:rotate(-2deg);
+  margin-bottom:18px;box-shadow:0 2px 6px rgba(0,0,0,0.3);
+}
+.hero-title{font-family:'Fraunces',serif;font-weight:600;font-style:italic;font-size:clamp(2.6rem,8vw,5rem);line-height:1.02;color:var(--paper);}
+.hero-script{font-family:'Reenie Beanie',cursive;font-size:clamp(2.2rem,7vw,4rem);color:var(--honey);margin-top:-6px;}
+.hero-sub{font-family:'JetBrains Mono',monospace;font-size:0.7rem;letter-spacing:0.1em;color:rgba(253,246,236,0.45);margin-top:18px;text-transform:uppercase;}
+.scroll-cue{margin-top:40px;font-family:'JetBrains Mono',monospace;font-size:0.62rem;letter-spacing:0.15em;color:rgba(253,246,236,0.4);text-transform:uppercase;animation:scrollBob 2s ease-in-out infinite;}
+@keyframes scrollBob{0%,100%{transform:translateY(0);}50%{transform:translateY(6px);}}
+
+/* polaroid item */
+.polaroid-pin{
+  background:#fff;padding:12px 12px 38px;box-shadow:0 14px 36px rgba(0,0,0,0.45);
+  width:200px;position:relative;cursor:grab;user-select:none;
+  transition:transform 0.25s ease, box-shadow 0.25s ease;
+}
+.polaroid-pin:active{cursor:grabbing;}
+.polaroid-pin:hover{box-shadow:0 20px 46px rgba(0,0,0,0.55);}
+.polaroid-pin img{width:100%;object-fit:cover;display:block;background:#222;}
+.polaroid-pin .pcap{font-family:'Reenie Beanie',cursive;font-size:1.1rem;color:#3a2a08;text-align:center;margin-top:10px;line-height:1.1;}
+.polaroid-pin .pdate{position:absolute;bottom:8px;right:14px;font-family:'JetBrains Mono',monospace;font-size:0.55rem;color:#8a7a60;}
+
+/* index card / note item */
+.index-card{
+  background:var(--paper);padding:20px 20px 16px;width:240px;
+  box-shadow:0 10px 28px rgba(0,0,0,0.4);position:relative;
+  background-image:repeating-linear-gradient(0deg,transparent,transparent 23px,rgba(201,116,47,0.15) 24px);
+}
+.index-card-title{font-family:'JetBrains Mono',monospace;font-size:0.6rem;letter-spacing:0.15em;color:var(--amber);text-transform:uppercase;margin-bottom:10px;}
+.index-card-body{font-family:'Reenie Beanie',cursive;font-size:1.15rem;color:#3a2a08;line-height:1.5;}
+
+/* washi tape strip */
+.washi{position:absolute;width:64px;height:22px;background:rgba(122,139,111,0.75);top:-10px;box-shadow:0 2px 6px rgba(0,0,0,0.25);}
+.washi.left{left:16px;transform:rotate(-8deg);}
+.washi.right{right:16px;transform:rotate(7deg);}
+.washi.amber{background:rgba(201,116,47,0.8);}
+
+/* letter card (different from polaroid — the corkboard "memo") */
+.memo-card{
+  background:var(--paper);padding:30px 26px;width:100%;max-width:460px;
+  box-shadow:0 16px 44px rgba(0,0,0,0.45);position:relative;
+}
+.memo-head{font-family:'Fraunces',serif;font-weight:600;font-size:1.4rem;color:#3a2a08;margin-bottom:2px;}
+.memo-head span{display:block;font-family:'Reenie Beanie',cursive;font-size:1.3rem;color:var(--amber);}
+.memo-body{font-family:'Reenie Beanie',cursive;font-size:1.08rem;color:#332515;line-height:1.85;margin-top:14px;}
+.memo-foot{font-family:'Reenie Beanie',cursive;font-size:1.1rem;color:var(--amber);margin-top:14px;text-align:right;}
+.pushpin{
+  position:absolute;top:-8px;left:50%;width:16px;height:16px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#ff8a5a,#c9742f);transform:translateX(-50%);
+  box-shadow:0 3px 5px rgba(0,0,0,0.4);
+}
+
+/* spelled-out hidden message section (builds itself as you scroll) */
+.spell-section{
+  max-width:760px;margin:0 auto;padding:14vh 24px 0;text-align:center;
+  position:relative;
+}
+.spell-row{font-family:'Fraunces',serif;font-weight:600;font-style:italic;font-size:clamp(2.2rem,8vw,4.2rem);line-height:1.15;color:var(--paper);}
+.spell-letter{display:inline-block;opacity:0.12;transition:opacity 0.4s ease, color 0.4s ease, transform 0.4s ease;transform:translateY(4px);}
+.spell-letter.lit{opacity:1;color:var(--honey);transform:translateY(0);text-shadow:0 0 18px rgba(232,176,75,0.5);}
+.spell-caption{font-family:'JetBrains Mono',monospace;font-size:0.62rem;letter-spacing:0.18em;text-transform:uppercase;color:rgba(253,246,236,0.35);margin-top:20px;}
+
+/* lantern/wish micro-interaction embedded in scroll (not gated) */
+.wish-section{max-width:520px;margin:0 auto;padding:14vh 24px 0;text-align:center;}
+.wish-eyebrow{font-family:'JetBrains Mono',monospace;font-size:0.6rem;letter-spacing:0.2em;color:var(--sage);text-transform:uppercase;margin-bottom:14px;}
+.wish-title{font-family:'Reenie Beanie',cursive;font-size:clamp(1.8rem,5vw,2.6rem);color:var(--paper);margin-bottom:30px;}
+.match-stage{position:relative;width:70px;height:140px;margin:0 auto 20px;cursor:pointer;}
+.match-stick{width:6px;height:100px;background:linear-gradient(180deg,#d8c8a0,#a89060);margin:0 auto;border-radius:2px;position:relative;}
+.match-tip{position:absolute;top:-10px;left:50%;width:14px;height:18px;margin-left:-7px;border-radius:50% 50% 40% 40%;background:#8a3a2a;transition:background 0.3s;}
+.match-stage.lit .match-tip{background:radial-gradient(circle,#ffe9a0,#ff8a3a 60%,#c94a1a);box-shadow:0 0 24px rgba(255,160,60,0.8);}
+.match-flame{position:absolute;top:-26px;left:50%;transform:translateX(-50%);font-size:1.4rem;opacity:0;transition:opacity 0.3s;}
+.match-stage.lit .match-flame{opacity:1;animation:flicker 0.4s ease-in-out infinite alternate;}
+@keyframes flicker{from{transform:translateX(-50%) rotate(-4deg) scale(0.95);}to{transform:translateX(-50%) rotate(4deg) scale(1.05);}}
+.match-hint{font-family:'JetBrains Mono',monospace;font-size:0.6rem;letter-spacing:0.15em;color:rgba(253,246,236,0.4);text-transform:uppercase;margin-bottom:30px;animation:cordPulse 2.2s ease-in-out infinite;}
+.wish-revealed{font-family:'Reenie Beanie',cursive;font-size:1.3rem;color:var(--honey);min-height:34px;opacity:0;transition:opacity 0.6s ease;}
+.wish-revealed.show{opacity:1;}
+
+/* finale: confetti of pins, no full-screen takeover, just a scroll-in burst */
+.finale-section{
+  max-width:720px;margin:0 auto;padding:16vh 24px 18vh;text-align:center;position:relative;
+}
+.finale-eyebrow{font-family:'JetBrains Mono',monospace;font-size:0.62rem;letter-spacing:0.3em;color:rgba(253,246,236,0.4);text-transform:uppercase;margin-bottom:18px;}
+.finale-main{font-family:'Fraunces',serif;font-weight:600;font-style:italic;font-size:clamp(3rem,11vw,6.5rem);line-height:1.02;color:var(--paper);}
+.finale-script{font-family:'Reenie Beanie',cursive;font-size:clamp(3rem,11vw,6.5rem);color:var(--honey);line-height:1;margin-top:-6px;}
+.finale-rule{width:120px;height:2px;background:linear-gradient(90deg,transparent,var(--amber),transparent);margin:22px auto;}
+.finale-name{font-family:'Reenie Beanie',cursive;font-size:clamp(1.6rem,5vw,2.4rem);color:var(--sage);}
+.finale-tag{font-family:'Fraunces',serif;font-style:italic;font-size:1rem;color:rgba(253,246,236,0.6);margin-top:18px;max-width:420px;margin-left:auto;margin-right:auto;line-height:1.7;}
+.confetti-burst{position:absolute;inset:0;pointer-events:none;overflow:visible;}
+
+@media (max-width:640px){
+  .pin-section{padding-left:16px;padding-right:16px;gap:18px;}
+  .polaroid-pin{width:160px;}
+  .index-card{width:100%;max-width:280px;}
+  .yarn-track{display:none;}
+}
+
+/* ============================================
+   NEW: SECTION HEADER (shared eyebrow style for new blocks)
+============================================ */
+.block-head{max-width:760px;margin:0 auto;padding:14vh 24px 0;text-align:center;opacity:0;transform:translateY(28px);transition:opacity 0.9s ease, transform 0.9s ease;}
+.block-head.in{opacity:1;transform:translateY(0);}
+.block-eyebrow{font-family:'JetBrains Mono',monospace;font-size:0.6rem;letter-spacing:0.28em;text-transform:uppercase;color:rgba(253,246,236,0.4);margin-bottom:12px;}
+.block-title{font-family:'Reenie Beanie',cursive;font-size:clamp(1.8rem,5.5vw,2.6rem);color:var(--paper);}
+
+/* ============================================
+   NEW: POLAROID CAROUSEL — drag/flick wheel of memories
+============================================ */
+.carousel-wrap{max-width:900px;margin:6vh auto 0;padding:0 24px;}
+.carousel-track-outer{position:relative;overflow:hidden;padding:30px 0 50px;}
+.carousel-track{display:flex;gap:22px;cursor:grab;user-select:none;will-change:transform;padding:0 20px;}
+.carousel-track.dragging{cursor:grabbing;}
+.carousel-card{
+  flex:0 0 auto;width:180px;background:#fff;padding:10px 10px 34px;
+  box-shadow:0 14px 32px rgba(0,0,0,0.45);transition:transform 0.25s ease;
+}
+.carousel-card img{width:100%;object-fit:cover;display:block;background:#222;}
+.carousel-card .ccap{font-family:'Reenie Beanie',cursive;font-size:0.95rem;color:#3a2a08;text-align:center;margin-top:8px;}
+.carousel-hint{text-align:center;font-family:'JetBrains Mono',monospace;font-size:0.58rem;letter-spacing:0.15em;text-transform:uppercase;color:rgba(253,246,236,0.35);margin-top:-30px;}
+.carousel-dots{display:flex;justify-content:center;gap:7px;margin-top:14px;}
+.cdot{width:6px;height:6px;border-radius:50%;background:rgba(253,246,236,0.25);transition:background 0.3s;}
+.cdot.active{background:var(--honey);}
+
+/* ============================================
+   NEW: TUG-LIST — drag reasons out of a jar onto the board
+============================================ */
+.jar-wrap{max-width:640px;margin:5vh auto 0;padding:0 24px;display:flex;flex-direction:column;align-items:center;}
+.jar-box{
+  width:130px;height:96px;border:2px solid rgba(253,246,236,0.3);border-radius:6px 6px 14px 14px;
+  display:flex;align-items:center;justify-content:center;position:relative;margin-bottom:8px;
+  background:rgba(253,246,236,0.04);
+}
+.jar-label{font-family:'JetBrains Mono',monospace;font-size:0.55rem;letter-spacing:0.1em;color:rgba(253,246,236,0.4);text-transform:uppercase;position:absolute;bottom:6px;}
+.jar-icon{font-size:1.8rem;opacity:0.6;}
+.jar-hint{font-family:'JetBrains Mono',monospace;font-size:0.6rem;letter-spacing:0.15em;text-transform:uppercase;color:rgba(253,246,236,0.4);margin-bottom:26px;animation:cordPulse 2.2s ease-in-out infinite;}
+.jar-slips{display:flex;flex-wrap:wrap;gap:14px;justify-content:center;width:100%;min-height:60px;}
+.jar-slip{
+  background:var(--paper);color:#3a2a08;padding:10px 16px;border-radius:2px;
+  font-family:'Reenie Beanie',cursive;font-size:1.05rem;box-shadow:0 6px 16px rgba(0,0,0,0.35);
+  cursor:grab;transform:rotate(0deg);opacity:0;transition:opacity 0.5s ease, transform 0.3s ease;
+  position:relative;
+}
+.jar-slip.drawn{opacity:1;animation:slipPop 0.5s cubic-bezier(0.34,1.56,0.64,1) forwards;}
+@keyframes slipPop{from{transform:scale(0.5) rotate(-10deg);opacity:0;}to{transform:scale(1) rotate(var(--r,0deg));opacity:1;}}
+.jar-slip:hover{transform:scale(1.05) rotate(0deg) !important;}
+.jar-count{font-family:'JetBrains Mono',monospace;font-size:0.58rem;color:rgba(253,246,236,0.35);margin-top:18px;letter-spacing:0.1em;}
+
+/* ============================================
+   NEW: STRING OF LIGHTS — click bulbs to spell a mood
+============================================ */
+.lights-wrap{max-width:700px;margin:6vh auto 0;padding:0 24px;text-align:center;}
+.lights-row{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-bottom:18px;position:relative;}
+.lights-row::before{
+  content:'';position:absolute;top:8px;left:5%;right:5%;height:1px;
+  background:rgba(253,246,236,0.15);z-index:0;
+}
+.bulb{
+  width:20px;height:26px;border-radius:50% 50% 45% 45%;cursor:pointer;
+  background:rgba(253,246,236,0.08);border:1px solid rgba(253,246,236,0.2);
+  position:relative;z-index:1;transition:all 0.3s ease;
+}
+.bulb.on{
+  background:radial-gradient(circle at 35% 30%,#fff,var(--honey) 70%);
+  box-shadow:0 0 16px rgba(232,176,75,0.8),0 0 32px rgba(232,176,75,0.4);
+  border-color:var(--honey);
+}
+.lights-word{font-family:'Reenie Beanie',cursive;font-size:1.5rem;color:var(--honey);min-height:32px;opacity:0;transition:opacity 0.5s;}
+.lights-word.show{opacity:1;}
+.lights-hint{font-family:'JetBrains Mono',monospace;font-size:0.58rem;letter-spacing:0.15em;text-transform:uppercase;color:rgba(253,246,236,0.35);}
+
+/* ============================================
+   NEW: FLIP CARDS — click to flip, joke/memory on back
+============================================ */
+.flip-wrap{max-width:760px;margin:6vh auto 0;padding:0 24px;}
+.flip-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:16px;}
+.flip-card{
+  aspect-ratio:3/4;perspective:1000px;cursor:pointer;
+}
+.flip-inner{position:relative;width:100%;height:100%;transition:transform 0.6s;transform-style:preserve-3d;}
+.flip-card.flipped .flip-inner{transform:rotateY(180deg);}
+.flip-face{
+  position:absolute;inset:0;backface-visibility:hidden;border-radius:4px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:14px;text-align:center;box-shadow:0 10px 26px rgba(0,0,0,0.4);
+}
+.flip-front{background:linear-gradient(160deg,var(--cork),#2b2018);border:1px solid rgba(232,176,75,0.25);}
+.flip-front .flip-num{font-family:'JetBrains Mono',monospace;font-size:0.6rem;color:rgba(232,176,75,0.6);letter-spacing:0.15em;margin-bottom:8px;}
+.flip-front .flip-q{font-family:'Reenie Beanie',cursive;font-size:1.1rem;color:rgba(253,246,236,0.7);}
+.flip-back{background:var(--paper);color:#3a2a08;transform:rotateY(180deg);}
+.flip-back .flip-a{font-family:'Reenie Beanie',cursive;font-size:1.05rem;line-height:1.4;}
+.flip-grid-hint{text-align:center;font-family:'JetBrains Mono',monospace;font-size:0.58rem;letter-spacing:0.15em;text-transform:uppercase;color:rgba(253,246,236,0.35);margin-top:18px;}
+
+/* ============================================
+   NEW: TIMELINE RIBBON — scrub through moments horizontally
+============================================ */
+.timeline-wrap{max-width:900px;margin:6vh auto 0;padding:0 24px;}
+.timeline-scroller{display:flex;gap:0;overflow-x:auto;padding:20px 10px 30px;scroll-snap-type:x proximity;}
+.timeline-scroller::-webkit-scrollbar{height:5px;}
+.timeline-scroller::-webkit-scrollbar-thumb{background:var(--amber);border-radius:4px;}
+.timeline-node{flex:0 0 auto;width:200px;scroll-snap-align:center;position:relative;padding:0 18px;}
+.timeline-node::before{
+  content:'';position:absolute;top:5px;left:0;right:0;height:1px;background:rgba(253,246,236,0.15);
+}
+.timeline-dot2{width:9px;height:9px;border-radius:50%;background:var(--amber);margin:0 auto;margin-top:1px;position:relative;z-index:1;box-shadow:0 0 0 4px #1a1410;}
+.timeline-card{margin-top:18px;background:var(--paper);padding:14px 14px 12px;box-shadow:0 10px 24px rgba(0,0,0,0.4);}
+.timeline-tag{font-family:'JetBrains Mono',monospace;font-size:0.55rem;letter-spacing:0.1em;color:var(--amber);text-transform:uppercase;}
+.timeline-text{font-family:'Reenie Beanie',cursive;font-size:1.02rem;color:#3a2a08;margin-top:6px;line-height:1.35;}
+.timeline-hint{text-align:center;font-family:'JetBrains Mono',monospace;font-size:0.58rem;letter-spacing:0.15em;text-transform:uppercase;color:rgba(253,246,236,0.35);margin-top:-6px;transition:opacity 0.3s ease;}
+
+/* ============================================
+   NEW: SEALED ENVELOPE — shake to pop it open
+============================================ */
+.env-wrap{max-width:520px;margin:6vh auto 0;padding:0 24px;text-align:center;}
+.env-stage{position:relative;width:170px;height:118px;margin:0 auto 24px;cursor:pointer;}
+.env-stage.shaking{animation:envShake 0.5s ease-in-out;}
+@keyframes envShake{
+  0%,100%{transform:translateX(0) rotate(0deg);}
+  20%{transform:translateX(-8px) rotate(-4deg);}
+  40%{transform:translateX(8px) rotate(4deg);}
+  60%{transform:translateX(-6px) rotate(-3deg);}
+  80%{transform:translateX(6px) rotate(3deg);}
+}
+.env-body{width:100%;height:100%;background:linear-gradient(135deg,#c9742f,#8a4a1a);border-radius:5px;position:relative;box-shadow:0 10px 28px rgba(0,0,0,0.45);overflow:hidden;}
+.env-flap{position:absolute;top:0;left:0;right:0;height:58%;clip-path:polygon(0 0,50% 100%,100% 0);background:linear-gradient(180deg,#a35a22,#c9742f);transform-origin:top;transition:transform 0.5s ease;z-index:2;}
+.env-stage.opened .env-flap{transform:rotateX(-160deg);}
+.env-seal{position:absolute;top:42%;left:50%;transform:translate(-50%,-50%);font-size:1.5rem;z-index:3;}
+.env-stage.opened .env-seal{opacity:0;}
+.env-note{
+  position:absolute;left:8%;right:8%;bottom:6%;top:30%;background:var(--paper);
+  display:flex;align-items:center;justify-content:center;padding:10px;text-align:center;
+  font-family:'Reenie Beanie',cursive;font-size:0.95rem;color:#3a2a08;opacity:0;
+  transition:opacity 0.4s ease 0.3s, transform 0.4s ease 0.3s;transform:translateY(10px);
+}
+.env-stage.opened .env-note{opacity:1;transform:translateY(0);}
+.env-hint{font-family:'JetBrains Mono',monospace;font-size:0.6rem;letter-spacing:0.15em;text-transform:uppercase;color:rgba(253,246,236,0.4);animation:cordPulse 2.2s ease-in-out infinite;}
+.env-hint.done{animation:none;opacity:0.4;}
+
+@media (max-width:640px){
+  .carousel-card{width:140px;}
+  .timeline-node{width:160px;}
+}
+</style>
+</head>
+<body>
+<div class="cork-bg"></div>
+
+<!-- ===== Cold open: pull cord ===== -->
+<div id="dark-overlay">
+  <div class="cord-eyebrow">the board is dark</div>
+  <div class="cord-title">pull the cord to turn on the lights</div>
+  <div class="cord-wrap" id="cordWrap">
+    <div class="cord-bulb-housing"></div>
+    <div class="cord-line"></div>
+    <div class="cord-pull" id="cordPull"></div>
+  </div>
+  <div class="cord-hint" id="cordHint">click and drag down</div>
+</div>
+<div class="bulb-flash" id="bulbFlash"></div>
+
+<!-- ===== Yarn string tracker ===== -->
+<div class="yarn-track">
+  <svg preserveAspectRatio="none" viewBox="0 0 8 100" id="yarnSvg">
+    <path class="yarn-fill" id="yarnPath" d="M4,0 L4,100" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/>
+  </svg>
+</div>
+
+<!-- ===== The board: one continuous scroll ===== -->
+<div class="board" id="board">
+
+  <!-- Hero -->
+  <section class="pin-section hero-block in" style="opacity:1;transform:none;">
+    <div class="pin-dot"></div>
+    <div>
+      <div class="hero-tape">case file · open always</div>
+      <div class="hero-title">Welcome to</div>
+      <div class="hero-script">Sujji's corkboard</div>
+      <div class="hero-sub">a wall of everything we'd pin up about you</div>
+      <div class="scroll-cue">↓ scroll down the board ↓</div>
+    </div>
+  </section>
+
+  <!-- Polaroid cluster 1 + note -->
+  <section class="pin-section">
+    <div class="pin-dot"></div>
+    <div class="polaroid-pin" style="transform:rotate(-3deg);">
+      <div class="washi left amber"></div>
+      <img id="pp1" src="" alt="memory one"/>
+      <div class="pcap"></div>
+      <div class="pdate">frame 01</div>
+    </div>
+    <div class="index-card" style="transform:rotate(1.5deg);">
+      <div class="washi right"></div>
+      <div class="index-card-title">pinned note · 15/07/2007</div>
+      <div class="index-card-body">The Day when one pandi bornn.</div>
+    </div>
+  </section>
+
+  <!-- Polaroid cluster 2 -->
+  <section class="pin-section">
+    <div class="pin-dot"></div>
+    <div class="index-card" style="transform:rotate(-2deg);">
+      <div class="washi left"></div>
+      <div class="index-card-title">pinned note · 15/7/2026</div>
+      <div class="index-card-body">Updated Adult Pandiiiii</div>
+    </div>
+    <div class="polaroid-pin" style="transform:rotate(2.5deg);">
+      <div class="washi right amber"></div>
+      <img id="pp2" src="" alt="memory two"/>
+      <div class="pcap"></div>
+      <div class="pdate">frame 02</div>
+    </div>
+  </section>
+
+  <!-- NEW: Polaroid carousel — drag/flick wheel of memories -->
+  <div class="block-head">
+    <div class="block-eyebrow">exhibit wheel</div>
+    <div class="block-title">spin through a few more frames</div>
+  </div>
+  <div class="carousel-wrap">
+    <div class="carousel-track-outer">
+      <div class="carousel-track" id="carouselTrack">
+        <div class="carousel-card"><img src="photos/photo4.jpeg" alt="memory four"/><div class="ccap">frame 04</div></div>
+        <div class="carousel-card"><img src="photos/photo5.jpeg" alt="memory five"/><div class="ccap">frame 05</div></div>
+        <div class="carousel-card"><img src="photos/photo6.jpeg" alt="memory six"/><div class="ccap">frame 06</div></div>
+        <div class="carousel-card"><img src="photos/photo7.jpeg" alt="memory seven"/><div class="ccap">frame 07</div></div>
+        <div class="carousel-card"><img src="photos/photo8.jpeg" alt="memory eight"/><div class="ccap">frame 08</div></div>
+      </div>
+    </div>
+    <div class="carousel-hint">drag sideways to look through more frames</div>
+    <div class="carousel-dots" id="carouselDots"></div>
+  </div>
+
+  <!-- The memo / letter -->
+  <section class="pin-section" style="justify-content:center;">
+    <div class="pin-dot" style="left:50%;margin-left:-5px;"></div>
+    <div class="memo-card">
+      <div class="pushpin"></div>
+      <div class="memo-head">Happy Birthday <span>Sujjiiii ✦</span></div>
+      <div class="memo-body">
+        My dear Sujjiiii,<br/><br/>
+
+First ne bhaddakam ki ee msg chudatam chala kastame kani chudali.. 😂<br/><br/>
+
+Konni people ni kontha mandini kalisinappudu vallani manam gurthupettukuntam. Kani konni people matram mana life lo permanent memory la migilipotharu nuvvu matram andhulo undavu le endhuku ante nuvvu lekunte memu lemu 😌... just joking 😂. Nuvvu maa andariki alanti person. Maa group lo evarini adigina nee gurinchi cheppe first thing okkate — bhaddam pandi ani 😭😂... uko uko malli joke. Nuvvu chala manchi ammayivi ani cheptham. Nee smile, nee kindness, nee caring nature, nee innocence anni kalipi ninnu chala special ga chestayi... main ga nee thingari thanam 😂. Nuvvu cute ani cheppadam oka compliment matrame, kani ninnu nijanga special ga chesedi nee kaya ade gundakayi ❤️. Anduke ninnu kalisina prati okkariki nuvvu nachutavu, matladina prati okkaru ninnu respect chestaru.<br/><br/>
+
+Nuvvu Karthi anna ni adukunetappudu, mingetappudu maa andhariki navvu mamuluga radu 😂😂. Alane continue ga esuko uncle ni... 😌😂<br/><br/>
+
+Happiest Birthday! 💕🎂<br/><br/>
+
+Memu idi chala sarle cheppam... nuvvu green flag kaadu ani memu eppudu joke chestam, endukante nuvvu complete green forest 🌳💚. Ee rojullo chala mandi matladutaru, kani vinadaniki time ivvaru. Chala mandi care chestunnam antaru, kani chupincharu. Kani nuvvu matram different. Evaraina emaina cheppina patience tho vintavu... except uncle eppudaina "ivala okati cheppali" annapudu 😂. Evaraina confuse ayithe clear ga explain chestavu... kani explain cheyataniki neke telidu 😂😂. Evaraina baadha lo unte vallakanna ekkuva nuvve feel avutavu... baga edusthav kuda 🥺. Anduke nuvvu kevalam oka friend kaadu, chala mandi life lo comfort place vi.<br/><br/>
+
+Maa andariki nee gurinchi istamaina vishayam enti ante, nuvvu eppudu real ga untavu. Fake ga impress cheyyadaniki try cheyyavu. Nee happiness genuine, nee care genuine, nee emotions genuine. Nuvvu navvithe chuttu unna vallaki smile vastundi 😊. Nuvvu emotional ayithe pakkana unna vallaki kuda baadha anipistundi. Adhi nee heart entha pure ga untundo chupistundi ❤️.<br/><br/>
+
+Future lo places maarochu, routines maarochu, responsibilities perigipovochu. Kani maa andariki nuvvu eppatiki same special person ga untavu. Nee success ni celebrate cheyyadaniki, nee dreams ni encourage cheyyadaniki, nee happiness lo share avvadaniki memu eppudu ready ga untam. Nuvvu deserve chese prati manchi vishayam nee life lo jaragali ani maa andari wish. 🌸<br/><br/>
+
+Thank you for being the person who cares without expecting anything back. Thank you for being the friend who listens patiently. Thank you for being the person who makes everyone feel important. Maa memories lo, maa conversations lo, maa laughs lo nuvvu eppatiki special place lo untavu. Maa life lo ninnu kalavadam nijanga oka beautiful blessing. ✨<br/><br/>
+
+Once again, Happy Birthday to one of the sweetest, kindest, most beautiful souls we know! 💌❤️<br/><br/>
+
+Nee Birthday love, happiness, peace, unforgettable memories, endless laughter mariyu chala chala beautiful moments tho nindipovali. Nuvvu entha wonderful person vo, nee future kuda anthe wonderful ga undali ani maa andari heart nundi korukuntunnam. ❤️<br/><br/>
+
+Alane Vamsi jagrattaaa 😂🙈. Malli kalisinappudu andharam kalisi Golimaar cinema chuddam 🎬🍿😂.<br/><br/>
+
+With lots of love,<br/><br/>
+
+💕 -- 5 Idiots with love 💕
+
+      </div>
+      <div class="memo-foot">— 5 Idiots, pinned here forever</div>
+    </div>
+  </section>
+
+  <!-- NEW: Jar tug-list — drag reasons out of a jar onto the board -->
+  <div class="block-head">
+    <div class="block-eyebrow">a jar of reasons why you are special</div>
+    <div class="block-title">pull a few out, see what's inside</div>
+  </div>
+  <div class="jar-wrap">
+    <div class="jar-box"><div class="jar-icon">🫙</div><div class="jar-label">tap the jar</div></div>
+    <div class="jar-hint" id="jarHint">click to draw a slip</div>
+    <div class="jar-slips" id="jarSlips"></div>
+    <div class="jar-count" id="jarCount">0 of 9 drawn</div>
+  </div>
+
+  <!-- Third polaroid, solo -->
+  <section class="pin-section" style="justify-content:center;">
+    <div class="pin-dot" style="left:50%;margin-left:0px;"></div>
+    <div class="polaroid-pin" style="transform:rotate(-1.5deg);">
+      <div class="washi left"></div>
+      <img id="pp3" src="" alt="memory three"/>
+      <div class="pcap">keep this one forever</div>
+      <div class="pdate">frame 03</div>
+    </div>
+  </section>
+
+  <!-- NEW: Flip cards — click to reveal a tiny memory/joke -->
+  <div class="block-head">
+    <div class="block-eyebrow">turn one over</div>
+    <div class="block-title">five cards, five tiny truths</div>
+  </div>
+  <div class="flip-wrap">
+    <div class="flip-grid" id="flipGrid">
+      <div class="flip-card"><div class="flip-inner">
+        <div class="flip-face flip-front"><div class="flip-num">01</div><div class="flip-q">flip me</div></div>
+        <div class="flip-face flip-back"><div class="flip-a">Pandiiiii</div></div>
+      </div></div>
+      <div class="flip-card"><div class="flip-inner">
+        <div class="flip-face flip-front"><div class="flip-num">02</div><div class="flip-q">flip me</div></div>
+        <div class="flip-face flip-back"><div class="flip-a">Kukaaaa</div></div>
+      </div></div>
+      <div class="flip-card"><div class="flip-inner">
+        <div class="flip-face flip-front"><div class="flip-num">03</div><div class="flip-q">flip me</div></div>
+        <div class="flip-face flip-back"><div class="flip-a">Yelukaaa</div></div>
+      </div></div>
+      <div class="flip-card"><div class="flip-inner">
+        <div class="flip-face flip-front"><div class="flip-num">04</div><div class="flip-q">flip me</div></div>
+        <div class="flip-face flip-back"><div class="flip-a">Dhunnapothuuuuuu</div></div>
+      </div></div>
+      <div class="flip-card"><div class="flip-inner">
+        <div class="flip-face flip-front"><div class="flip-num">05</div><div class="flip-q">flip me</div></div>
+        <div class="flip-face flip-back"><div class="flip-a">What Not !!</div></div>
+      </div></div>
+    </div>
+    <div class="flip-grid-hint">tap each card</div>
+  </div>
+
+  <!-- NEW: String of lights — click bulbs to light a word -->
+  <div class="block-head">
+    <div class="block-eyebrow">switch them on</div>
+    <div class="block-title">light the string, one bulb at a time</div>
+  </div>
+  <div class="lights-wrap">
+    <div class="lights-row" id="lightsRow"></div>
+    <div class="lights-word" id="lightsWord"></div>
+    <div class="lights-hint" id="lightsHint">click each bulb in order</div>
+  </div>
+
+  <!-- Hidden message that lights up letter by letter on scroll -->
+  <section class="spell-section" id="spellSection">
+    <div class="spell-row" id="spellRow"></div>
+    <div class="spell-caption">scroll slowly — the board is spelling something out</div>
+  </section>
+
+  <!-- NEW: Timeline ribbon — scrub through moments horizontally -->
+  <div class="block-head">
+    <div class="block-eyebrow">a ribbon of moments</div>
+    <div class="block-title">scroll sideways through a few of them</div>
+  </div>
+  <div class="timeline-wrap">
+    <div class="timeline-scroller" id="timelineScroller">
+<div class="timeline-node">
+  <div class="timeline-dot2"></div>
+  <div class="timeline-card">
+    <div class="timeline-tag">chapter one</div>
+    <div class="timeline-text">A stranger at first, but somehow someone who felt like family before we even realized it.</div>
+  </div>
+</div>
+
+<div class="timeline-node">
+  <div class="timeline-dot2"></div>
+  <div class="timeline-card">
+    <div class="timeline-tag">chapter two</div>
+    <div class="timeline-text">The person who listens patiently(expect karthi anna saying as important 😂), explains everything, and somehow makes every problem feel smaller.</div>
+  </div>
+</div>
+
+<div class="timeline-node">
+  <div class="timeline-dot2"></div>
+  <div class="timeline-card">
+    <div class="timeline-tag">chapter three</div>
+    <div class="timeline-text">The smile that spreads faster than words and the laughter that turns ordinary moments into unforgettable ones.</div>
+  </div>
+</div>
+
+<div class="timeline-node">
+  <div class="timeline-dot2"></div>
+  <div class="timeline-card">
+    <div class="timeline-tag">chapter four</div>
+    <div class="timeline-text">A heart that chooses kindness first, cares deeply, and never lets the people it loves feel alone.</div>
+  </div>
+</div>
+
+<div class="timeline-node">
+  <div class="timeline-dot2"></div>
+  <div class="timeline-card">
+    <div class="timeline-tag">chapter five</div>
+    <div class="timeline-text">Today isn't just another birthday—it's a celebration of someone who makes every life around her a little brighter.</div>
+  </div>
+</div>
+```
+
+    </div>
+    <div class="timeline-hint">← drag or scroll to read the rest →</div>
+  </div>
+
+  <!-- NEW: Sealed envelope — shake to pop it open -->
+  <div class="block-head">
+    <div class="block-eyebrow">one more thing, pinned in the corner</div>
+    <div class="block-title">give it a shake</div>
+  </div>
+  <div class="env-wrap">
+    <div class="env-stage" id="envStage">
+      <div class="env-body">
+        <div class="env-flap"></div>
+        <div class="env-seal">🤍</div>
+        <div class="env-note">Happyyyyyyyy Birthdayyyyyyy Golimaaaar 😂.</div>
+      </div>
+    </div>
+    <div class="env-hint" id="envHint">click the envelope to shake it open</div>
+  </div>
+
+  <!-- Match / wish moment, inline, not gated -->
+  <section class="wish-section">
+    <div class="wish-eyebrow">one more pin before the end</div>
+    <div class="wish-title">strike the match, make a wish</div>
+    <div class="match-stage" id="matchStage">
+      <div class="match-flame">🔥</div>
+      <div class="match-stick"><div class="match-tip"></div></div>
+    </div>
+    <div class="match-hint" id="matchHint">click to strike</div>
+    <div class="wish-revealed" id="wishRevealed">may this year hold everything you've been quietly hoping for ✦</div>
+  </section>
+
+  <!-- Finale, still inline in the scroll, not a separate gated screen -->
+  <section class="finale-section" id="finaleSection">
+    <div class="confetti-burst" id="confettiBurst"></div>
+    <div class="finale-eyebrow">✦ last pin on the board ✦</div>
+    <div class="finale-main">Happy</div>
+    <div class="finale-script">Birthday</div>
+    <div class="finale-rule"></div>
+    <div class="finale-name">sujiiii, forever pinned to this wall</div>
+    <div class="finale-tag">Every board needs a center. You've always been ours.</div>
+  </section>
+
+</div>
+
+<script>
+/* ---------------- Photo paths (drop your files into /photos/) ---------------- */
+document.getElementById('pp1').src = "photos/photo1.jpeg";
+document.getElementById('pp2').src = "photos/photo2.jpeg";
+document.getElementById('pp3').src = "photos/photo3.jpeg";
+
+/* ---------------- Pull-cord light switch ---------------- */
+(function(){
+  const wrap = document.getElementById('cordWrap');
+  const pull = document.getElementById('cordPull');
+  const overlay = document.getElementById('dark-overlay');
+  const flash = document.getElementById('bulbFlash');
+  const hint = document.getElementById('cordHint');
+  let dragging = false, startY = 0, baseTop = 80, triggered = false;
+
+  function setPullTop(pct){
+    pull.style.top = pct + '%';
+  }
+  function getY(e){ return e.touches ? e.touches[0].clientY : e.clientY; }
+
+  function onDown(e){
+    if(triggered) return;
+    dragging = true;
+    wrap.classList.add('dragging');
+    startY = getY(e);
+  }
+  function onMove(e){
+    if(!dragging || triggered) return;
+    const dy = getY(e) - startY;
+    const pct = Math.min(96, Math.max(80, 80 + dy / 3));
+    setPullTop(pct);
+    if(pct >= 95){
+      triggered = true;
+      turnOn();
+    }
+  }
+  function onUp(){
+    if(!dragging) return;
+    dragging = false;
+    wrap.classList.remove('dragging');
+    if(!triggered) setPullTop(80);
+  }
+  wrap.addEventListener('mousedown', onDown);
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+  wrap.addEventListener('touchstart', onDown, {passive:true});
+  wrap.addEventListener('touchmove', onMove, {passive:true});
+  wrap.addEventListener('touchend', onUp);
+
+  // also allow a simple click as a fallback
+  wrap.addEventListener('click', ()=>{ if(!triggered){ triggered = true; turnOn(); } });
+
+  function turnOn(){
+    hint.style.display = 'none';
+    flash.classList.add('flash');
+    setTimeout(()=>{
+      overlay.classList.add('off');
+      document.body.style.overflow = 'auto';
+    }, 280);
+  }
+
+  // lock scroll until cord is pulled
+  document.body.style.overflow = 'hidden';
+})();
+
+/* ---------------- Scroll-triggered section reveals ---------------- */
+const sections = document.querySelectorAll('.pin-section:not(.hero-block), .block-head');
+const io = new IntersectionObserver((entries)=>{
+  entries.forEach(en=>{
+    if(en.isIntersecting) en.target.classList.add('in');
+  });
+}, {threshold:0.18});
+sections.forEach(s=>io.observe(s));
+
+/* ---------------- Yarn string winding down left edge ---------------- */
+(function(){
+  const path = document.getElementById('yarnPath');
+  function update(){
+    const scrolled = window.scrollY;
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    const pct = max > 0 ? Math.min(1, scrolled / max) : 0;
+    const offset = 100 - pct * 100;
+    path.setAttribute('stroke-dashoffset', offset);
+  }
+  window.addEventListener('scroll', update);
+  window.addEventListener('resize', update);
+  update();
+})();
+
+/* ---------------- Spell-out hidden message on scroll ---------------- */
+(function(){
+  const text = "you are the brightest pin on this whole board";
+  const row = document.getElementById('spellRow');
+  const chars = text.split('').map(ch=>{
+    const span = document.createElement('span');
+    span.className = 'spell-letter';
+    span.textContent = ch === ' ' ? '\u00A0' : ch;
+    row.appendChild(span);
+    return span;
+  });
+  const section = document.getElementById('spellSection');
+  function update(){
+    const rect = section.getBoundingClientRect();
+    const vh = window.innerHeight;
+    // progress: 0 when section bottom enters viewport, 1 when section top reaches ~30% from top
+    const start = vh * 0.95;
+    const end = vh * 0.25;
+    const raw = (start - rect.top) / (start - end);
+    const progress = Math.min(1, Math.max(0, raw));
+    const litCount = Math.floor(progress * chars.length);
+    chars.forEach((c,i)=>{
+      c.classList.toggle('lit', i < litCount);
+    });
+  }
+  window.addEventListener('scroll', update);
+  window.addEventListener('resize', update);
+  update();
+})();
+
+/* ---------------- Match strike → wish reveal ---------------- */
+(function(){
+  const stage = document.getElementById('matchStage');
+  const hint = document.getElementById('matchHint');
+  const reveal = document.getElementById('wishRevealed');
+  let lit = false;
+  stage.addEventListener('click', ()=>{
+    if(lit) return;
+    lit = true;
+    stage.classList.add('lit');
+    hint.textContent = 'wish made ✦';
+    setTimeout(()=> reveal.classList.add('show'), 500);
+    playChime();
+  });
+})();
+
+/* ---------------- Tiny chime via Web Audio (no full song this time) ---------------- */
+function playChime(){
+  try{
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const freqs = [523.25, 659.25, 783.99];
+    let t = ctx.currentTime;
+    freqs.forEach((f,i)=>{
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t + i*0.18);
+      gain.gain.setValueAtTime(0, t + i*0.18);
+      gain.gain.linearRampToValueAtTime(0.18, t + i*0.18 + 0.03);
+      gain.gain.linearRampToValueAtTime(0, t + i*0.18 + 0.5);
+      osc.start(t + i*0.18);
+      osc.stop(t + i*0.18 + 0.55);
+    });
+    setTimeout(()=>ctx.close().catch(()=>{}), 1500);
+  }catch(e){}
+}
+
+/* ---------------- Finale confetti burst when scrolled into view ---------------- */
+(function(){
+  const finale = document.getElementById('finaleSection');
+  const burst = document.getElementById('confettiBurst');
+  let fired = false;
+  const io2 = new IntersectionObserver((entries)=>{
+    entries.forEach(en=>{
+      if(en.isIntersecting && !fired){
+        fired = true;
+        spawnConfetti();
+      }
+    });
+  }, {threshold:0.4});
+  io2.observe(finale);
+
+  function spawnConfetti(){
+    const colors = ['#c9742f','#e8b04b','#7a8b6f','#fdf6ec'];
+    const emojis = ['✦','✦','•','—'];
+    for(let i=0;i<40;i++){
+      const el = document.createElement('div');
+      const useEmoji = Math.random() > 0.5;
+      el.textContent = useEmoji ? emojis[Math.floor(Math.random()*emojis.length)] : '';
+      const size = 4 + Math.random()*5;
+      const startX = 50 + (Math.random()*60-30);
+      const dist = 80 + Math.random()*220;
+      const angle = Math.random()*Math.PI*2;
+      const tx = Math.cos(angle)*dist;
+      const ty = Math.sin(angle)*dist - 60;
+      el.style.cssText = `
+        position:absolute;left:${startX}%;top:30%;
+        ${useEmoji ? `font-size:${size*2}px;color:${colors[i%colors.length]};` : `width:${size}px;height:${size}px;background:${colors[i%colors.length]};border-radius:1px;`}
+        opacity:1;pointer-events:none;
+        animation:confettiFly ${1.4+Math.random()*1.4}s ease-out forwards;
+        animation-delay:${Math.random()*0.4}s;
+        --tx:${tx}px;--ty:${ty}px;
+      `;
+      burst.appendChild(el);
+      setTimeout(()=>el.remove(), 3500);
+    }
+  }
+})();
+const confettiStyle = document.createElement('style');
+confettiStyle.textContent = '@keyframes confettiFly{0%{transform:translate(0,0) rotate(0deg);opacity:1;}100%{transform:translate(var(--tx),var(--ty)) rotate(280deg);opacity:0;}}';
+document.head.appendChild(confettiStyle);
+
+/* ---------------- NEW: Polaroid carousel — drag to scroll ---------------- */
+(function(){
+  const track = document.getElementById('carouselTrack');
+  const dotsWrap = document.getElementById('carouselDots');
+  const cards = track.querySelectorAll('.carousel-card');
+  cards.forEach((_,i)=>{
+    const d = document.createElement('div');
+    d.className = 'cdot' + (i===0 ? ' active' : '');
+    dotsWrap.appendChild(d);
+  });
+  const dots = dotsWrap.querySelectorAll('.cdot');
+
+  let isDown=false, startX=0, scrollStart=0;
+  function down(e){
+    isDown=true; track.classList.add('dragging');
+    startX = (e.touches?e.touches[0].clientX:e.clientX);
+    scrollStart = track.parentElement.scrollLeft || 0;
+    track.style.cursor='grabbing';
+  }
+  function move(e){
+    if(!isDown) return;
+    const x = (e.touches?e.touches[0].clientX:e.clientX);
+    const dx = x - startX;
+    track.parentElement.scrollLeft = scrollStart - dx;
+  }
+  function up(){ isDown=false; track.classList.remove('dragging'); updateDots(); }
+  track.parentElement.style.overflowX = 'auto';
+  track.parentElement.style.scrollBehavior = 'smooth';
+  track.parentElement.addEventListener('mousedown', down);
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', up);
+  track.parentElement.addEventListener('touchstart', down, {passive:true});
+  track.parentElement.addEventListener('touchmove', move, {passive:true});
+  track.parentElement.addEventListener('touchend', up);
+  track.parentElement.addEventListener('scroll', updateDots);
+
+  function updateDots(){
+    const outer = track.parentElement;
+    const cardWidth = cards[0].offsetWidth + 22;
+    const idx = Math.round(outer.scrollLeft / cardWidth);
+    dots.forEach((d,i)=> d.classList.toggle('active', i===Math.min(idx, dots.length-1)));
+  }
+})();
+
+/* ---------------- NEW: Jar tug-list — click jar to draw slips ---------------- */
+(function(){
+  const jar = document.querySelector('.jar-box');
+  const hint = document.getElementById('jarHint');
+  const slipsWrap = document.getElementById('jarSlips');
+  const countEl = document.getElementById('jarCount');
+  const reasons = [
+  'Nuvvu complete green forest... green flag kuda saripodu 💚🌳',
+  'Nee smile chusthe automatic ga andhariki smile vasthundi 😊',
+  'Nee thingari thanam, nee innocence, nee cute expressions anni super special 😂',
+  'Nuvvu navvithe maa group motham happy aipothundi 😄',
+  'Karthi anna nuvvu bale adukuntaru 😄',
+  'Nee kindness valla ninnu kalisina prati okkariki nuvvu nachestav ✨',
+  'Nee daggara matladithe comfort and positive vibes automatic ga vasthayi 🌸',
+  'Nuvvu maa andariki friend matrame kaadhu... family la untav ❤️',
+  'Nuvvu unna chote navvulu, golu, happiness guarantee 😂💕'
+  ];
+  let drawn = 0;
+  jar.addEventListener('click', ()=>{
+    if(drawn >= reasons.length){
+      hint.textContent = 'the jar is empty — that\'s all of them';
+      return;
+    }
+    const slip = document.createElement('div');
+    slip.className = 'jar-slip';
+    slip.textContent = reasons[drawn];
+    const rot = (Math.random()*8-4).toFixed(1);
+    slip.style.setProperty('--r', rot+'deg');
+    slipsWrap.appendChild(slip);
+    requestAnimationFrame(()=> slip.classList.add('drawn'));
+    drawn++;
+    countEl.textContent = drawn + ' of ' + reasons.length + ' drawn';
+    if(drawn < reasons.length) hint.textContent = 'click to draw another';
+    else hint.textContent = 'the jar is empty — that\'s all of them';
+  });
+})();
+
+/* ---------------- NEW: Flip cards ---------------- */
+(function(){
+  const cards = document.querySelectorAll('.flip-card');
+  cards.forEach(c=>{
+    c.addEventListener('click', ()=> c.classList.toggle('flipped'));
+  });
+})();
+
+/* ---------------- NEW: String of lights — click in order to spell a word ---------------- */
+(function(){
+  const word = 'SUJJI';
+  const row = document.getElementById('lightsRow');
+  const wordEl = document.getElementById('lightsWord');
+  const hint = document.getElementById('lightsHint');
+  const bulbs = [];
+  for(let i=0;i<word.length;i++){
+    const b = document.createElement('div');
+    b.className = 'bulb';
+    b.dataset.index = i;
+    row.appendChild(b);
+    bulbs.push(b);
+  }
+  let nextExpected = 0;
+  bulbs.forEach((b,i)=>{
+    b.addEventListener('click', ()=>{
+      if(i !== nextExpected){
+        b.style.transform = 'translateY(2px)';
+        setTimeout(()=> b.style.transform = '', 150);
+        return;
+      }
+      b.classList.add('on');
+      nextExpected++;
+      wordEl.textContent = word.slice(0, nextExpected).split('').join(' ');
+      wordEl.classList.add('show');
+      if(nextExpected === word.length){
+        hint.textContent = 'the whole string is lit ✦';
+      } else {
+        hint.textContent = 'next bulb, left to right';
+      }
+    });
+  });
+})();
+
+/* ---------------- NEW: Timeline ribbon (native scroll, just style hint fade) ---------------- */
+(function(){
+  const scroller = document.getElementById('timelineScroller');
+  const hint = document.querySelector('.timeline-hint');
+  if(!scroller || !hint) return;
+  scroller.addEventListener('scroll', ()=>{
+    const max = scroller.scrollWidth - scroller.clientWidth;
+    if(max <= 0) return;
+    hint.style.opacity = scroller.scrollLeft / max > 0.85 ? '0.15' : '0.35';
+  });
+})();
+
+/* ---------------- NEW: Sealed envelope — shake to open ---------------- */
+(function(){
+  const stage = document.getElementById('envStage');
+  const hint = document.getElementById('envHint');
+  let opened = false, shakes = 0;
+  stage.addEventListener('click', ()=>{
+    if(opened) return;
+    shakes++;
+    stage.classList.remove('shaking');
+    requestAnimationFrame(()=> stage.classList.add('shaking'));
+    if(shakes >= 2){
+      opened = true;
+      setTimeout(()=>{
+        stage.classList.add('opened');
+        hint.textContent = 'opened ✦';
+        hint.classList.add('done');
+      }, 350);
+    } else {
+      hint.textContent = 'shake it again…';
+    }
+  });
+})();
+
+</script>
+</body>
+</html>
